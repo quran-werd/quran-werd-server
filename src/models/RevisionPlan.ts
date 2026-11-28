@@ -1,4 +1,5 @@
 import mongoose, { Document, Schema } from "mongoose";
+import { ALL_REVISION_DAYS } from "../utils/revisionDays";
 
 export type WerdRange = {
   from: number;
@@ -19,6 +20,8 @@ export type CompletedWerd = Werd & {
 export interface IRevisionPlan extends Document {
   userId: mongoose.Types.ObjectId;
   dailyCapacity: number;
+  /** Weekdays (0=Sunday..6=Saturday) the user revises. Does not affect pages per werd. */
+  revisionDays: number[];
   incompleteAwrad: Werd[];
   completedAwrad: CompletedWerd[];
 }
@@ -60,6 +63,7 @@ const RevisionPlanSchema: Schema<IRevisionPlan> = new Schema(
       index: true,
     },
     dailyCapacity: { type: Number, required: true },
+    revisionDays: { type: [Number], default: () => [...ALL_REVISION_DAYS] },
     incompleteAwrad: { type: [WerdSchema], default: [] },
     completedAwrad: { type: [CompletedWerdSchema], default: [] },
   },

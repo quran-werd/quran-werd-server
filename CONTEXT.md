@@ -28,11 +28,21 @@ _Avoid_: Round, pass
 
 **RevisionPlan**:
 The single source of truth for a user's schedule and progress: `dailyCapacity`,
-the ordered `incompleteAwrad` (Werds not yet done this cycle) and
+`revisionDays`, the ordered `incompleteAwrad` (Werds not yet done this cycle) and
 `completedAwrad` (Werds done this cycle, each with a `completedAt`). There is
 no separate log of completions — the Current Werd and Next Werd are derived
 entirely from these two lists.
 _Avoid_: Schedule, revision log
+
+**revisionDays**:
+The weekdays (JS `getDay()` numbering: 0 = Sunday ... 6 = Saturday) on which
+the user revises. They only say *which days* the user revises; they never
+change how many pages a Werd holds — `dailyCapacity` is pages per revision
+day (2 pages + 3 days = 2 pages on each of those 3 days). Plans created
+before this field existed behave as all 7 days. The server does not decide
+whether "today" is a revision day (it has no user timezone): the client
+compares its local weekday with `revisionDays`.
+_Avoid_: Schedule days, active days
 
 **dailyCapacity**:
 The number of Mushaf pages that make up one Werd (a positive integer: 1, 2,
