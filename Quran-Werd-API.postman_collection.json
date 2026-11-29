@@ -442,6 +442,7 @@
                   "    var jsonData = pm.response.json();",
                   "    pm.expect(jsonData.data).to.have.property('incompleteAwrad');",
                   "    pm.expect(jsonData.data).to.have.property('completedAwrad');",
+                  "    pm.expect(jsonData.data.revisionDays).to.be.an('array').that.is.not.empty;",
                   "});"
                 ],
                 "type": "text/javascript"
@@ -470,7 +471,7 @@
                 "revision-plan"
               ]
             },
-            "description": "Get the authenticated user's revision plan (dailyCapacity, incompleteAwrad, completedAwrad)"
+            "description": "Get the authenticated user's revision plan (dailyCapacity, revisionDays, incompleteAwrad, completedAwrad). revisionDays are the weekdays (0=Sunday..6=Saturday) the user revises; plans created before revisionDays existed return all 7 days."
           },
           "response": []
         },
@@ -489,6 +490,7 @@
                   "    var jsonData = pm.response.json();",
                   "    pm.expect(jsonData.data.incompleteAwrad).to.be.an('array');",
                   "    pm.expect(jsonData.data.completedAwrad).to.have.lengthOf(0);",
+                  "    pm.expect(jsonData.data.revisionDays).to.be.an('array').that.is.not.empty;",
                   "});"
                 ],
                 "type": "text/javascript"
@@ -515,7 +517,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"dailyCapacity\": 1\n}",
+              "raw": "{\n    \"dailyCapacity\": 1,\n    \"revisionDays\": [0, 1, 2, 3, 4, 5, 6]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -532,7 +534,7 @@
                 "generate"
               ]
             },
-            "description": "(Re)build the plan from scratch from all currently memorized ranges: wipes completedAwrad and rebuilds incompleteAwrad. dailyCapacity is a number of Mushaf pages per werd (1, 2, 3, ...), not ayat. Also the action used to start the next cycle after the plan is 'finished'."
+            "description": "(Re)build the plan from scratch from all currently memorized ranges: wipes completedAwrad and rebuilds incompleteAwrad. dailyCapacity is a number of Mushaf pages per werd (1, 2, 3, ...), not ayat. Also the action used to start the next cycle after the plan is 'finished'. Optional revisionDays: non-empty array of weekdays 0 (Sunday) to 6 (Saturday) on which the user revises (invalid value -> 400). Days never change the number of pages per werd: dailyCapacity is pages per revision day. When omitted, an existing plan keeps its revisionDays and a new plan defaults to all 7 days."
           },
           "response": []
         },
@@ -576,7 +578,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"dailyCapacity\": 2\n}",
+              "raw": "{\n    \"dailyCapacity\": 2,\n    \"revisionDays\": [6, 0, 1]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -593,7 +595,7 @@
                 "capacity"
               ]
             },
-            "description": "Change dailyCapacity mid-cycle. completedAwrad is left untouched; incompleteAwrad is rebuilt only from the ranges not yet completed this cycle."
+            "description": "Change dailyCapacity mid-cycle. completedAwrad is left untouched; incompleteAwrad is rebuilt only from the ranges not yet completed this cycle. Optional revisionDays (non-empty array of weekdays 0=Sunday..6=Saturday, invalid -> 400) updates the revision weekdays; when omitted they are left unchanged. Days do not affect pages per werd: dailyCapacity pages are revised on each revision day."
           },
           "response": []
         },
@@ -613,6 +615,7 @@
                   "    pm.expect(jsonData.data).to.have.property('current');",
                   "    pm.expect(jsonData.data).to.have.property('next');",
                   "    pm.expect(jsonData.data).to.have.property('planStatus');",
+                  "    pm.expect(jsonData.data.revisionDays).to.be.an('array').that.is.not.empty;",
                   "    pm.expect(['active', 'finished', 'no-plan']).to.include(jsonData.data.planStatus);",
                   "",
                   "    // Save current werd id for the Complete Werd request",
@@ -648,7 +651,7 @@
                 "current"
               ]
             },
-            "description": "Get the current and next werd, derived from the plan (no separate revision log). `current` is the last completedAwrad entry if it was completed today (isCompleted: true), otherwise the front of incompleteAwrad (isCompleted: false); null if the plan is finished and nothing was completed today. `next` is whichever werd would become current once the present one is claimed - always null if there's nothing left to hand out. `planStatus` is 'active', 'finished' (incompleteAwrad is empty, regardless of when the last werd was completed - call Generate Revision Plan to start the next cycle), or 'no-plan'."
+            "description": "Get the current and next werd, derived from the plan (no separate revision log). `current` is the last completedAwrad entry if it was completed today (isCompleted: true), otherwise the front of incompleteAwrad (isCompleted: false); null if the plan is finished and nothing was completed today. `next` is whichever werd would become current once the present one is claimed - always null if there's nothing left to hand out. `planStatus` is 'active', 'finished' (incompleteAwrad is empty, regardless of when the last werd was completed - call Generate Revision Plan to start the next cycle), or 'no-plan'. `revisionDays` lists the weekdays (0=Sunday..6=Saturday) the user revises (all 7 for 'no-plan' and for plans created before revisionDays existed). The server does not decide whether today is a revision day (it has no user timezone); the client compares its local weekday with revisionDays."
           },
           "response": []
         },

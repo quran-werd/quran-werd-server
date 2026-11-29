@@ -1,5 +1,10 @@
 import RevisionPlan, { IRevisionPlan } from "../models/RevisionPlan";
 import { generateAwrad } from "../utils/generatePlan";
+import {
+  ALL_REVISION_DAYS,
+  normalizeStoredRevisionDays,
+  parseRevisionDays,
+} from "../utils/revisionDays";
 import { subtractRangeFromRanges } from "../utils/mergeRanges";
 import { getAllRangesFlat, getMemorizations } from "./memorization.service";
 
@@ -16,6 +21,7 @@ export type PlanData = {
   _id: string;
   userId: string;
   dailyCapacity: number;
+  revisionDays: number[];
   incompleteAwrad: WerdData[];
   completedAwrad: CompletedWerdData[];
 };
@@ -46,12 +52,14 @@ const toPlanData = (doc: {
   id: string;
   userId: { toString(): string };
   dailyCapacity: number;
+  revisionDays?: number[];
   incompleteAwrad: WerdDoc[];
   completedAwrad: CompletedWerdDoc[];
 }): PlanData => ({
   _id: doc.id,
   userId: doc.userId.toString(),
   dailyCapacity: doc.dailyCapacity,
+  revisionDays: normalizeStoredRevisionDays(doc.revisionDays),
   incompleteAwrad: doc.incompleteAwrad.map(toWerdData),
   completedAwrad: doc.completedAwrad.map(toCompletedWerdData),
 });
@@ -166,11 +174,14 @@ export const getPlan = async (userId: string): Promise<PlanData | null> => {
 
 export const generatePlan = async (
   userId: string,
-  dailyCapacity: number
+  dailyCapacity: number,
+  revisionDays?: unknown
 ): Promise<PlanData> => {
   if (!Number.isInteger(dailyCapacity) || dailyCapacity < 1) {
     throw new Error("dailyCapacity must be a positive integer");
   }
+  const parsedDays =
+    revisionDays === undefined ? undefined : parseRevisionDays(revisionDays);
 
   const memorizations = await getMemorizations(userId);
   const flatRanges = getAllRangesFlat(memorizations.ranges);
@@ -184,6 +195,8 @@ export const generatePlan = async (
   let plan = await RevisionPlan.findOne({ userId });
   if (plan) {
     plan.dailyCapacity = dailyCapacity;
+    plan.revisionDays =
+      parsedDays ?? normalizeStoredRevisionDays(plan.revisionDays);
     plan.incompleteAwrad =
       incompleteAwrad as unknown as typeof plan.incompleteAwrad;
     plan.completedAwrad = [] as unknown as typeof plan.completedAwrad;
@@ -192,6 +205,7 @@ export const generatePlan = async (
     plan = await RevisionPlan.create({
       userId,
       dailyCapacity,
+      revisionDays: parsedDays ?? [...ALL_REVISION_DAYS],
       incompleteAwrad,
       completedAwrad: [],
     });
@@ -202,11 +216,14 @@ export const generatePlan = async (
 
 export const updateCapacity = async (
   userId: string,
-  dailyCapacity: number
+  dailyCapacity: number,
+  revisionDays?: unknown
 ): Promise<PlanData> => {
   if (!Number.isInteger(dailyCapacity) || dailyCapacity < 1) {
     throw new Error("dailyCapacity must be a positive integer");
   }
+  const parsedDays =
+    revisionDays === undefined ? undefined : parseRevisionDays(revisionDays);
 
   const plan = await RevisionPlan.findOne({ userId });
   if (!plan) {
@@ -229,6 +246,8 @@ export const updateCapacity = async (
   );
 
   plan.dailyCapacity = dailyCapacity;
+  plan.revisionDays =
+    parsedDays ?? normalizeStoredRevisionDays(plan.revisionDays);
   if (remaining.length === 0) {
     plan.completedAwrad = [] as unknown as typeof plan.completedAwrad;
     plan.incompleteAwrad = generateAwrad(
@@ -250,6 +269,8 @@ export const updateCapacity = async (
 export type CurrentWerd = { werd: WerdData; isCompleted: boolean };
 
 export type CurrentAndNextWerdResponse = {
+  /** Weekdays (0=Sunday..6=Saturday) the user revises. Client decides if today is one. */
+  revisionDays: number[];
   current: CurrentWerd | null;
   next: WerdData | null;
   planStatus: "active" | "finished" | "no-plan";
@@ -260,10 +281,16 @@ export const getCurrentAndNextWerd = async (
 ): Promise<CurrentAndNextWerdResponse> => {
   const plan = await RevisionPlan.findOne({ userId });
   if (!plan) {
-    return { current: null, next: null, planStatus: "no-plan" };
+    return {
+      revisionDays: [...ALL_REVISION_DAYS],
+      current: null,
+      next: null,
+      planStatus: "no-plan",
+    };
   }
 
   const planStatus = plan.incompleteAwrad.length === 0 ? "finished" : "active";
+  const revisionDays = normalizeStoredRevisionDays(plan.revisionDays);
 
   const lastCompleted = plan.completedAwrad[plan.completedAwrad.length - 1];
   if (lastCompleted && isToday(lastCompleted.completedAt)) {
@@ -271,6 +298,7 @@ export const getCurrentAndNextWerd = async (
       ? toWerdData(plan.incompleteAwrad[0] as unknown as WerdDoc)
       : null;
     return {
+      revisionDays,
       current: {
         werd: toCompletedWerdData(lastCompleted as unknown as CompletedWerdDoc),
         isCompleted: true,
@@ -282,11 +310,12 @@ export const getCurrentAndNextWerd = async (
 
   const front = plan.incompleteAwrad[0];
   if (!front) {
-    return { current: null, next: null, planStatus };
+    return { revisionDays, current: null, next: null, planStatus };
   }
 
   const nextInQueue = plan.incompleteAwrad[1];
   return {
+    revisionDays,
     current: {
       werd: toWerdData(front as unknown as WerdDoc),
       isCompleted: false,

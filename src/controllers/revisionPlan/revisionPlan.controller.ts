@@ -11,7 +11,7 @@ export const getRevisionPlan = async (req: Request, res: Response) => {
 };
 
 export const generateRevisionPlan = async (req: Request, res: Response) => {
-  const { dailyCapacity } = req.body;
+  const { dailyCapacity, revisionDays } = req.body;
   if (typeof dailyCapacity !== "number") {
     return sendError(res, "dailyCapacity is required", 400);
   }
@@ -19,18 +19,23 @@ export const generateRevisionPlan = async (req: Request, res: Response) => {
   try {
     const plan = await RevisionPlanService.generatePlan(
       req.user_id!,
-      dailyCapacity
+      dailyCapacity,
+      revisionDays
     );
     return sendSuccess(res, plan, "Plan generated successfully");
   } catch (error) {
     const message =
       error instanceof Error ? error.message : "Internal server error";
-    return sendError(res, message, message.includes("No memorized") ? 400 : 500);
+    const status =
+      message.includes("No memorized") || message.startsWith("revisionDays")
+        ? 400
+        : 500;
+    return sendError(res, message, status);
   }
 };
 
 export const updateCapacity = async (req: Request, res: Response) => {
-  const { dailyCapacity } = req.body;
+  const { dailyCapacity, revisionDays } = req.body;
   if (typeof dailyCapacity !== "number") {
     return sendError(res, "dailyCapacity is required", 400);
   }
@@ -38,13 +43,19 @@ export const updateCapacity = async (req: Request, res: Response) => {
   try {
     const plan = await RevisionPlanService.updateCapacity(
       req.user_id!,
-      dailyCapacity
+      dailyCapacity,
+      revisionDays
     );
     return sendSuccess(res, plan, "Capacity updated and plan regenerated");
   } catch (error) {
     const message =
       error instanceof Error ? error.message : "Internal server error";
-    const status = message === "Plan not found" ? 404 : 500;
+    const status =
+      message === "Plan not found"
+        ? 404
+        : message.startsWith("revisionDays")
+        ? 400
+        : 500;
     return sendError(res, message, status);
   }
 };
