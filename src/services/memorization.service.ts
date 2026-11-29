@@ -3,6 +3,7 @@ import {
   addRangeToSurahRanges,
   subtractRangeFromRanges,
 } from "../utils/mergeRanges";
+import { normalizeRangesObject } from "../utils/normalizeRanges";
 import { validateRange } from "../utils/quranMetadata";
 
 export type MemorizationData = {
@@ -25,7 +26,7 @@ const rangesMapToObject = (
 const toMemorizationData = (doc: {
   ranges: Map<string, Range[]> | Record<string, Range[]>;
 }): MemorizationData => ({
-  ranges: rangesMapToObject(doc.ranges),
+  ranges: normalizeRangesObject(rangesMapToObject(doc.ranges)),
 });
 
 const toUniqueRanges = (
@@ -94,7 +95,7 @@ export const addRanges = async (
   });
 
   const doc = await getOrCreateMemorization(userId);
-  const rangesObj = rangesMapToObject(doc.ranges);
+  const rangesObj = normalizeRangesObject(rangesMapToObject(doc.ranges));
   const beforeAyahCount = totalAyahCount(rangesObj);
   const results: AddRangeResult[] = [];
 
@@ -144,7 +145,7 @@ export const deleteRange = async (
 
   const doc = await getOrCreateMemorization(userId);
 
-  const rangesObj = rangesMapToObject(doc.ranges);
+  const rangesObj = normalizeRangesObject(rangesMapToObject(doc.ranges));
   const surahKey = String(surah);
   const existing = rangesObj[surahKey] || [];
   const updated = subtractRangeFromRanges(

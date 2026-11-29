@@ -4,7 +4,7 @@
   "description": "",
   "main": "dist/app.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "node --require ts-node/register --test \"tests/**/*.test.ts\"",
     "start": "npx tsc && node dist/app.js"
   },
   "keywords": [],
