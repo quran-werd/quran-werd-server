@@ -2,6 +2,9 @@ import mongoose, { Document, Schema } from "mongoose";
 
 export interface IUser extends Document {
   name: string;
+  firstName?: string;
+  fatherName?: string;
+  lineage?: "bin" | "bint";
   email: string;
   googleId: string;
   createdAt: Date;
@@ -14,6 +17,11 @@ const UserSchema: Schema<IUser> = new Schema(
       type: String,
       required: true,
     },
+    // Optional structured name (set from the profile screen). `name` stays
+    // the display name and is composed from these when they are saved.
+    firstName: { type: String, trim: true, maxlength: 30 },
+    fatherName: { type: String, trim: true, maxlength: 30 },
+    lineage: { type: String, enum: ["bin", "bint"] },
     email: {
       type: String,
       required: true,

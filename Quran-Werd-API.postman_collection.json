@@ -84,6 +84,10 @@
                   "    var jsonData = pm.response.json();",
                   "    pm.expect(jsonData.data).to.have.property('_id');",
                   "    pm.expect(jsonData.data).to.have.property('email');",
+                  "    pm.expect(jsonData.data).to.have.property('name');",
+                  "    pm.expect(jsonData.data).to.have.property('firstName');",
+                  "    pm.expect(jsonData.data).to.have.property('fatherName');",
+                  "    pm.expect(jsonData.data).to.have.property('lineage');",
                   "});"
                 ],
                 "type": "text/javascript"
@@ -113,7 +117,7 @@
                 "me"
               ]
             },
-            "description": "Get the authenticated user's profile (_id, name, email, createdAt)"
+            "description": "Get the authenticated user's profile: _id, name, firstName, fatherName, lineage ('bin' | 'bint'), email, createdAt. firstName/fatherName/lineage are null until the user saves a structured name; `name` is always set."
           },
           "response": []
         },
@@ -128,10 +132,19 @@
                   "    pm.response.to.have.status(200);",
                   "});",
                   "",
-                  "pm.test(\"Name was updated\", function () {",
+                  "pm.test(\"Name parts were updated\", function () {",
                   "    var jsonData = pm.response.json();",
-                  "    var sent = JSON.parse(pm.request.body.raw).name.trim();",
-                  "    pm.expect(jsonData.data.name).to.eql(sent);",
+                  "    var sent = JSON.parse(pm.request.body.raw);",
+                  "    if (sent.firstName !== undefined) {",
+                  "        var word = (sent.lineage || 'bin') === 'bint' ? 'بنت' : 'بن';",
+                  "        var father = (sent.fatherName || '').trim();",
+                  "        pm.expect(jsonData.data.firstName).to.eql(sent.firstName.trim());",
+                  "        pm.expect(jsonData.data.lineage).to.eql(sent.lineage || 'bin');",
+                  "        pm.expect(jsonData.data.name).to.eql(father ? sent.firstName.trim() + ' ' + word + ' ' + father : sent.firstName.trim());",
+                  "    } else {",
+                  "        pm.expect(jsonData.data.name).to.eql(sent.name.trim());",
+                  "        pm.expect(jsonData.data.firstName).to.eql(null);",
+                  "    }",
                   "    pm.expect(jsonData.data).to.have.property(\"email\");",
                   "});"
                 ],
@@ -167,10 +180,10 @@
                 "me"
               ]
             },
-            "description": "Update the authenticated user's display name. Body: `{ name: string }` - trimmed, must be 1-50 characters (400 otherwise). Returns the updated profile (_id, name, email, createdAt). The new name survives later Google sign-ins.",
+            "description": "Update the authenticated user's name. Preferred body: `{ firstName: string, lineage?: 'bin' | 'bint', fatherName?: string }` - parts are trimmed, firstName is required, each part at most 30 characters, lineage defaults to 'bin' (400 otherwise). The display `name` is composed as «firstName بن/بنت fatherName» (or just firstName when fatherName is empty). Legacy body `{ name: string }` (1-50 characters) is still accepted and clears the structured parts. Returns the updated profile (_id, name, firstName, fatherName, lineage, email, createdAt). The name survives later Google sign-ins.",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"New Name\"\n}"
+              "raw": "{\n  \"firstName\": \"أسامة\",\n  \"lineage\": \"bin\",\n  \"fatherName\": \"أحمد\"\n}"
             }
           },
           "response": []

@@ -1,6 +1,18 @@
 import User from "../models/User";
 import { verifyGoogleIdToken } from "./googleAuth.service";
 import { generateToken } from "./jwt.service";
+import type { IUser } from "../models/User";
+import type { NameUpdate } from "../utils/profileName";
+
+export const toPublicUser = (user: IUser) => ({
+  _id: user.id,
+  name: user.name,
+  firstName: user.firstName ?? null,
+  fatherName: user.fatherName ?? null,
+  lineage: user.lineage ?? null,
+  email: user.email,
+  createdAt: user.createdAt.toISOString(),
+});
 
 export const authenticateWithGoogle = async (idToken: string) => {
   const googleUser = await verifyGoogleIdToken(idToken);
@@ -26,45 +38,34 @@ export const authenticateWithGoogle = async (idToken: string) => {
 
   return {
     token,
-    user: {
-      _id: user.id,
-      name: user.name,
-      email: user.email,
-      createdAt: user.createdAt.toISOString(),
-    },
+    user: toPublicUser(user),
   };
 };
 
 export const getUserById = async (userId: string) => {
   const user = await User.findById(userId);
-  if (!user) {
-    return null;
-  }
-
-  return {
-    _id: user.id,
-    name: user.name,
-    email: user.email,
-    createdAt: user.createdAt.toISOString(),
-  };
+  return user ? toPublicUser(user) : null;
 };
 
-export const MAX_NAME_LENGTH = 50;
-
-export const updateUserName = async (userId: string, name: string) => {
-  const user = await User.findByIdAndUpdate(
-    userId,
-    { name },
-    { new: true, runValidators: true }
-  );
-  if (!user) {
-    return null;
-  }
-
-  return {
-    _id: user.id,
-    name: user.name,
-    email: user.email,
-    createdAt: user.createdAt.toISOString(),
-  };
+export const updateUserName = async (userId: string, update: NameUpdate) => {
+  const change =
+    update.kind === "parts"
+      ? {
+          $set: {
+            name: update.name,
+            firstName: update.parts.firstName,
+            lineage: update.parts.lineage,
+            fatherName: update.parts.fatherName,
+          },
+        }
+      : {
+          // A plain name from an older app replaces the parts entirely.
+          $set: { name: update.name },
+          $unset: { firstName: 1, fatherName: 1, lineage: 1 },
+        };
+  const user = await User.findByIdAndUpdate(userId, change, {
+    new: true,
+    runValidators: true,
+  });
+  return user ? toPublicUser(user) : null;
 };
