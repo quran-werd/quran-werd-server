@@ -34,7 +34,7 @@ export const authenticateWithGoogle = async (idToken: string) => {
     await user.save();
   }
 
-  const token = generateToken(user.id);
+  const token = generateToken(user.id, user.tokenVersion ?? 0);
 
   return {
     token,
@@ -68,4 +68,9 @@ export const updateUserName = async (userId: string, update: NameUpdate) => {
     runValidators: true,
   });
   return user ? toPublicUser(user) : null;
+};
+
+/** Invalidates every token issued to this user so far (logout). */
+export const invalidateUserTokens = async (userId: string): Promise<void> => {
+  await User.findByIdAndUpdate(userId, { $inc: { tokenVersion: 1 } });
 };

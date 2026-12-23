@@ -15,15 +15,26 @@ export const getMemorizations = async (req: Request, res: Response) => {
   }
 };
 
-export const addRanges = async (req: Request, res: Response) => {
-  const { ranges } = req.body;
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const addRangesHandler = async (req: Request, res: Response) => {
+  const ranges: unknown = req.body?.ranges;
 
   if (!Array.isArray(ranges) || ranges.length === 0) {
     return sendError(res, "ranges must be a non-empty array", 400);
   }
 
   for (let index = 0; index < ranges.length; index++) {
-    const { surah, from, to } = ranges[index];
+    const entry: unknown = ranges[index];
+    if (!isPlainObject(entry)) {
+      return sendError(
+        res,
+        `ranges[${index}]: must be an object with surah, from, and to`,
+        400
+      );
+    }
+    const { surah, from, to } = entry;
     if (
       typeof surah !== "number" ||
       typeof from !== "number" ||
@@ -58,6 +69,16 @@ export const addRanges = async (req: Request, res: Response) => {
       error instanceof Error ? error.message : "Internal server error";
     const status = message === "Internal server error" ? 500 : 400;
     return sendError(res, message, status);
+  }
+};
+
+// Express 4 does not catch rejected promises from async handlers; an
+// unexpected error (e.g. a malformed body) would crash the whole process.
+export const addRanges = async (req: Request, res: Response) => {
+  try {
+    return await addRangesHandler(req, res);
+  } catch {
+    return sendError(res, "Internal server error", 500);
   }
 };
 

@@ -7,6 +7,8 @@ export interface IUser extends Document {
   lineage?: "bin" | "bint";
   email: string;
   googleId: string;
+  /** Incremented on logout; tokens carrying an older tv are rejected. */
+  tokenVersion: number;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -33,6 +35,10 @@ const UserSchema: Schema<IUser> = new Schema(
       required: true,
       unique: true,
       index: true,
+    },
+    tokenVersion: {
+      type: Number,
+      default: 0,
     },
   },
   {
