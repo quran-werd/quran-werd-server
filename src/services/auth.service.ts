@@ -5,7 +5,7 @@ import type { IUser } from "../models/User";
 import type { NameUpdate } from "../utils/profileName";
 
 export const toPublicUser = (user: IUser) => ({
-  _id: user.id,
+  _id: user._id.toString(),
   name: user.name,
   firstName: user.firstName ?? null,
   fatherName: user.fatherName ?? null,
@@ -34,7 +34,7 @@ export const authenticateWithGoogle = async (idToken: string) => {
     await user.save();
   }
 
-  const token = generateToken(user.id, user.tokenVersion ?? 0);
+  const token = generateToken(user._id.toString(), user.tokenVersion ?? 0);
 
   return {
     token,
@@ -64,7 +64,7 @@ export const updateUserName = async (userId: string, update: NameUpdate) => {
           $unset: { firstName: 1, fatherName: 1, lineage: 1 },
         };
   const user = await User.findByIdAndUpdate(userId, change, {
-    new: true,
+    returnDocument: 'after',
     runValidators: true,
   });
   return user ? toPublicUser(user) : null;
