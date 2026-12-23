@@ -449,7 +449,7 @@ test("completeWerd moves the front werd to completed and persists", async () => 
   assert.equal(stored!.incompleteAwrad.length, plan.incompleteAwrad.length - 1);
 });
 
-test("completeWerd: retry and invalid ids (documents current behaviour)", async () => {
+test("completeWerd: retry with original id is idempotent; invalid ids rejected", async () => {
   await assert.rejects(Plan.completeWerd(oid(), oid()), /Plan not found/);
   const userId = await withMemo([{ surah: 2, from: 1, to: 40 }]);
   const plan = await Plan.generatePlan(userId, 1);
@@ -457,8 +457,11 @@ test("completeWerd: retry and invalid ids (documents current behaviour)", async 
   await assert.rejects(Plan.completeWerd(userId, "not-an-id"), /Werd not found/);
   const done = await Plan.completeWerd(userId, plan.incompleteAwrad[0]._id);
   // Retry with the id returned by the completion response is idempotent.
+  assert.equal(done.werd._id, plan.incompleteAwrad[0]._id);
   const retry = await Plan.completeWerd(userId, done.werd._id);
   assert.equal(retry.alreadyCompleted, true);
+  const retryOriginal = await Plan.completeWerd(userId, plan.incompleteAwrad[0]._id);
+  assert.equal(retryOriginal.alreadyCompleted, true);
   assert.equal((await Plan.getPlan(userId))!.completedAwrad.length, 1);
 });
 

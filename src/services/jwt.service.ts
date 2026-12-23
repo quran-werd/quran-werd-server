@@ -7,11 +7,13 @@ const jwtSecretKey = process.env.JWT_SECRET || process.env.JWT_SECRET_KEY || "";
 
 export type JWTPayload = {
   user_id: string;
+  /** tokenVersion at issuing time; missing on tokens issued before logout support (= 0). */
+  tv?: number;
   iat?: number;
 };
 
-export const generateToken = (user_id: string): string => {
-  const payload: Omit<JWTPayload, "iat"> = { user_id };
+export const generateToken = (user_id: string, tokenVersion = 0): string => {
+  const payload: Omit<JWTPayload, "iat"> = { user_id, tv: tokenVersion };
   return jwt.sign(payload, jwtSecretKey, { expiresIn: "7d" });
 };
 

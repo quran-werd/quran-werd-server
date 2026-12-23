@@ -280,3 +280,23 @@ test("adding/deleting memorizations resyncs an existing revision plan (planRegen
   planGet = await srv.request("GET", "/revision-plan", { token: u.token });
   assert.deepEqual(planGet.body.data.incompleteAwrad.map((w: any) => w.surah), [1]);
 });
+
+test("POST /memorizations/ranges: null / non-object entries -> 400 and the server stays alive", async () => {
+  const u = await signUp("m-bad-entries");
+  for (const ranges of [[null], [123], ["2:1:5"], [[]], [true], [undefined], [{ surah: 2, from: 1, to: 5 }, null]]) {
+    const res = await srv.request("POST", "/memorizations/ranges", { token: u.token, body: { ranges } });
+    assert.equal(res.status, 400, JSON.stringify(ranges));
+    assert.equal(res.body.success, false);
+    assert.match(res.body.error, /^ranges\[\d+\]/);
+  }
+  const empty = await srv.request("POST", "/memorizations/ranges", { token: u.token, body: { ranges: [{}] } });
+  assert.equal(empty.status, 400);
+  assert.deepEqual(empty.body, { success: false, error: "ranges[0]: surah, from, and to must be numbers" });
+  assert.deepEqual((await dbRanges(u.userId)) ?? {}, {});
+
+  // Server still alive and working.
+  assert.equal((await srv.request("GET", "/")).status, 200);
+  const ok = await srv.request("POST", "/memorizations/ranges", { token: u.token, body: { ranges: [{ surah: 2, from: 1, to: 5 }] } });
+  assert.equal(ok.status, 200);
+  assert.deepEqual(await dbRanges(u.userId), { "2": [{ rangeId: "2:1:5", from: 1, to: 5 }] });
+});

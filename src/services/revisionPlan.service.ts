@@ -339,6 +339,8 @@ export const completeWerd = async (
   if (front && (front._id?.toString() || "") === werdId) {
     plan.incompleteAwrad.shift();
     plan.completedAwrad.push({
+      // Keep the original werd id so a retry with the same werdId is idempotent.
+      _id: front._id,
       order: front.order,
       surah: front.surah,
       range: { from: front.range.from, to: front.range.to },
@@ -354,10 +356,12 @@ export const completeWerd = async (
     };
   }
 
-  const lastCompleted = plan.completedAwrad[plan.completedAwrad.length - 1];
-  if (lastCompleted && (lastCompleted._id?.toString() || "") === werdId) {
+  const alreadyDone = plan.completedAwrad.find(
+    (werd) => (werd._id?.toString() || "") === werdId
+  );
+  if (alreadyDone) {
     return {
-      werd: toCompletedWerdData(lastCompleted as unknown as CompletedWerdDoc),
+      werd: toCompletedWerdData(alreadyDone as unknown as CompletedWerdDoc),
       alreadyCompleted: true,
     };
   }

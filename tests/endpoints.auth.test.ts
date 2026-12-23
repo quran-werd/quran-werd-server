@@ -9,6 +9,7 @@ import { startTestDb, clearCollections, type TestDb } from "./helpers/testDb";
 import { startHttpServer, mockGoogleToken, type TestServer } from "./helpers/http";
 import app from "../src/routes";
 import User from "../src/models/User";
+import jwt from "jsonwebtoken";
 import { verifyAccessToken } from "../src/services/jwt.service";
 
 let db: TestDb;
@@ -118,7 +119,7 @@ test("POST /auth/google: malformed JSON body -> 400", async () => {
 });
 
 // ---------- POST /auth/logout ----------
-test("POST /auth/logout requires auth; with auth returns success null; token still valid afterwards", async () => {
+test("POST /auth/logout requires auth; with auth returns success null and invalidates the token", async () => {
   const noAuth = await srv.request("POST", "/auth/logout");
   assert.equal(noAuth.status, 401);
   assert.deepEqual(noAuth.body, { success: false, error: "Unauthorized" });
@@ -127,9 +128,70 @@ test("POST /auth/logout requires auth; with auth returns success null; token sti
   const res = await srv.request("POST", "/auth/logout", { token });
   assert.equal(res.status, 200);
   assert.deepEqual(res.body, { success: true, data: null });
-  // Documents current behaviour: logout is stateless, the JWT keeps working.
   const me = await srv.request("GET", "/auth/me", { token });
+  assert.equal(me.status, 401);
+  assert.deepEqual(me.body, { success: false, error: "Unauthorized" });
+});
+
+test("POST /auth/logout: increments tokenVersion in DB; old token fails on all protected routes; new login works", async () => {
+  const { token, user } = await signUp("g-logout");
+  const before = await User.findById(user._id).lean();
+  assert.equal(before!.tokenVersion ?? 0, 0);
+  assert.equal((jwt.decode(token) as { tv?: number }).tv, 0);
+
+  const out = await srv.request("POST", "/auth/logout", { token });
+  assert.equal(out.status, 200);
+  const after = await User.findById(user._id).lean();
+  assert.equal(after!.tokenVersion, 1);
+
+  for (const [method, path] of [
+    ["GET", "/auth/me"],
+    ["PATCH", "/auth/me"],
+    ["POST", "/auth/logout"],
+    ["GET", "/memorizations"],
+    ["GET", "/revision-plan/current"],
+  ] as const) {
+    const res = await srv.request(method, path, { token, body: method === "PATCH" ? { name: "X" } : undefined });
+    assert.equal(res.status, 401, method + " " + path);
+  }
+
+  // Signing in again issues a fresh token carrying the new tv.
+  const again = await signUp("g-logout");
+  assert.notEqual(again.token, token);
+  assert.equal((jwt.decode(again.token) as { tv?: number }).tv, 1);
+  const me = await srv.request("GET", "/auth/me", { token: again.token });
   assert.equal(me.status, 200);
+  assert.equal(me.body.data._id, user._id);
+
+  // Logout again bumps the version once more and invalidates the fresh token.
+  assert.equal((await srv.request("POST", "/auth/logout", { token: again.token })).status, 200);
+  assert.equal((await User.findById(user._id).lean())!.tokenVersion, 2);
+  assert.equal((await srv.request("GET", "/auth/me", { token: again.token })).status, 401);
+});
+
+test("legacy token without tv claim is accepted while tokenVersion is 0, rejected after logout", async () => {
+  const { user } = await signUp("g-legacy-token");
+  const legacy = jwt.sign({ user_id: user._id }, process.env.JWT_SECRET!, { expiresIn: "1h" });
+  assert.equal((await srv.request("GET", "/auth/me", { token: legacy })).status, 200);
+  assert.equal((await srv.request("POST", "/auth/logout", { token: legacy })).status, 200);
+  assert.equal((await srv.request("GET", "/auth/me", { token: legacy })).status, 401);
+});
+
+test("protected routes reject non-Bearer schemes and malformed Authorization headers", async () => {
+  const { token } = await signUp("g-scheme");
+  for (const authorization of [
+    "Whatever " + token,
+    "Basic " + token,
+    "Bearer",
+    "Bearer ",
+    "Bearer " + token + " extra",
+    token,
+  ]) {
+    const res = await srv.request("GET", "/auth/me", { headers: { authorization } });
+    assert.equal(res.status, 401, authorization);
+  }
+  // Scheme is case-insensitive (RFC 6750).
+  assert.equal((await srv.request("GET", "/auth/me", { headers: { authorization: "bearer " + token } })).status, 200);
 });
 
 // ---------- GET /auth/me ----------
@@ -141,12 +203,12 @@ test("GET /auth/me: missing/invalid token -> 401", async () => {
   }
 });
 
-test("GET /auth/me: deleted user -> 404", async () => {
+test("GET /auth/me: deleted user -> 401 (rejected by jwtAuth)", async () => {
   const { token, user } = await signUp("g-4");
   await User.deleteOne({ _id: user._id });
   const res = await srv.request("GET", "/auth/me", { token });
-  assert.equal(res.status, 404);
-  assert.deepEqual(res.body, { success: false, error: "User not found" });
+  assert.equal(res.status, 401);
+  assert.deepEqual(res.body, { success: false, error: "Unauthorized" });
 });
 
 // ---------- PATCH /auth/me ----------
@@ -239,14 +301,14 @@ test("PATCH /auth/me: boundary lengths accepted (30-char part, 50-char legacy)",
   assert.equal(legacy.status, 200);
 });
 
-test("PATCH /auth/me: requires auth (401) and 404 for deleted user", async () => {
+test("PATCH /auth/me: requires auth (401), deleted user -> 401", async () => {
   const noAuth = await srv.request("PATCH", "/auth/me", { body: { name: "X" } });
   assert.equal(noAuth.status, 401);
   const { token, user } = await signUp("g-10");
   await User.deleteOne({ _id: user._id });
   const res = await srv.request("PATCH", "/auth/me", { token, body: { name: "X" } });
-  assert.equal(res.status, 404);
-  assert.deepEqual(res.body, { success: false, error: "User not found" });
+  assert.equal(res.status, 401);
+  assert.deepEqual(res.body, { success: false, error: "Unauthorized" });
 });
 
 test("users are isolated: PATCH by user A does not change user B", async () => {

@@ -2,6 +2,7 @@ import { Request, Response } from "express";
 import {
   authenticateWithGoogle,
   getUserById,
+  invalidateUserTokens,
   updateUserName,
 } from "../../services/auth.service";
 import { parseNameUpdate } from "../../utils/profileName";
@@ -25,8 +26,13 @@ export const googleAuth = async (req: Request, res: Response) => {
   });
 };
 
-export const logout = async (_req: Request, res: Response) => {
-  return sendSuccess(res, null);
+export const logout = async (req: Request, res: Response) => {
+  try {
+    await invalidateUserTokens(req.user_id!);
+    return sendSuccess(res, null);
+  } catch {
+    return sendError(res, "Internal server error", 500);
+  }
 };
 
 export const getMe = async (req: Request, res: Response) => {

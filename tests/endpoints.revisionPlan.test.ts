@@ -108,7 +108,7 @@ test("POST /revision-plan/generate: creates plan, persists it, GET returns ident
   assert.deepEqual(get.body, { success: true, data: plan });
 });
 
-test("POST /revision-plan/generate: invalid input -> 400/500 per current behaviour", async () => {
+test("POST /revision-plan/generate: invalid input -> 400", async () => {
   const u = await signUp("rp-3");
   for (const body of [{}, { dailyCapacity: "2" }, { dailyCapacity: null }]) {
     const res = await srv.request("POST", "/revision-plan/generate", { token: u.token, body });
@@ -117,7 +117,7 @@ test("POST /revision-plan/generate: invalid input -> 400/500 per current behavio
   }
   for (const dailyCapacity of [0, -1, 2.5]) {
     const res = await srv.request("POST", "/revision-plan/generate", { token: u.token, body: { dailyCapacity } });
-    assert.equal(res.status, 500, String(dailyCapacity));
+    assert.equal(res.status, 400, String(dailyCapacity));
     assert.deepEqual(res.body, { success: false, error: "dailyCapacity must be a positive integer" });
   }
   for (const revisionDays of [[], [7], "1,2", [1.5]]) {
@@ -191,8 +191,14 @@ test("PUT /revision-plan/capacity: errors (no plan 404, bad input)", async () =>
   assert.deepEqual(missing.body, { success: false, error: "dailyCapacity is required" });
   const badDays = await srv.request("PUT", "/revision-plan/capacity", { token: u.token, body: { dailyCapacity: 2, revisionDays: [9] } });
   assert.equal(badDays.status, 400);
+  for (const body of [{}, { dailyCapacity: "3" }, { dailyCapacity: null }, { dailyCapacity: -1 }, { dailyCapacity: 1.5 }]) {
+    const res = await srv.request("PUT", "/revision-plan/capacity", { token: u.token, body });
+    assert.equal(res.status, 400, JSON.stringify(body));
+    assert.equal(res.body.success, false);
+  }
   const badCap = await srv.request("PUT", "/revision-plan/capacity", { token: u.token, body: { dailyCapacity: 0 } });
-  assert.equal(badCap.status, 500);
+  assert.equal(badCap.status, 400);
+  assert.deepEqual(badCap.body, { success: false, error: "dailyCapacity must be a positive integer" });
   const stored = await dbPlan(u.userId);
   assert.equal(stored!.dailyCapacity, 1);
 });
@@ -284,14 +290,30 @@ test("POST /revision-plan/complete: retry semantics and errors", async () => {
   assert.equal(retryWithCompletedId.body.data.alreadyCompleted, true);
   assert.equal(retryWithCompletedId.body.message, "Werd already completed");
 
-  // Documents current behaviour: retrying with the ORIGINAL werd id is not idempotent.
+  // Retrying with the ORIGINAL werd id is idempotent too.
+  assert.equal(done.body.data.werd._id, front._id);
   const retryWithOriginalId = await srv.request("POST", "/revision-plan/complete", { token: u.token, body: { werdId: front._id } });
-  assert.notEqual(done.body.data.werd._id, front._id);
-  assert.equal(retryWithOriginalId.status, 404);
-  assert.deepEqual(retryWithOriginalId.body, { success: false, error: "Werd not found" });
+  assert.equal(retryWithOriginalId.status, 200);
+  assert.equal(retryWithOriginalId.body.data.alreadyCompleted, true);
+  assert.deepEqual(retryWithOriginalId.body.data.werd, done.body.data.werd);
 
   const stored = await dbPlan(u.userId);
   assert.equal(stored!.completedAwrad.length, 1);
+  assert.equal(String(stored!.completedAwrad[0]._id), front._id);
+
+  // An earlier completed werd can also be retried after later ones are done.
+  const second = (await srv.request("GET", "/revision-plan", { token: u.token })).body.data.incompleteAwrad[0];
+  await srv.request("POST", "/revision-plan/complete", { token: u.token, body: { werdId: second._id } });
+  const retryFirst = await srv.request("POST", "/revision-plan/complete", { token: u.token, body: { werdId: front._id } });
+  assert.equal(retryFirst.status, 200);
+  assert.equal(retryFirst.body.data.alreadyCompleted, true);
+  assert.equal((await dbPlan(u.userId))!.completedAwrad.length, 2);
+
+  // GET endpoints still return the persisted state.
+  const current = await srv.request("GET", "/revision-plan/current", { token: u.token });
+  assert.equal(current.status, 200);
+  assert.equal(current.body.data.current.isCompleted, true);
+  assert.equal(current.body.data.current.werd._id, second._id);
 });
 
 test("user isolation: user B cannot see or modify user A's plan", async () => {

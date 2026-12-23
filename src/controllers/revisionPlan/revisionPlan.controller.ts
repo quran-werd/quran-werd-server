@@ -15,6 +15,9 @@ export const generateRevisionPlan = async (req: Request, res: Response) => {
   if (typeof dailyCapacity !== "number") {
     return sendError(res, "dailyCapacity is required", 400);
   }
+  if (!Number.isInteger(dailyCapacity) || dailyCapacity < 1) {
+    return sendError(res, "dailyCapacity must be a positive integer", 400);
+  }
 
   try {
     const plan = await RevisionPlanService.generatePlan(
@@ -39,6 +42,9 @@ export const updateCapacity = async (req: Request, res: Response) => {
   if (typeof dailyCapacity !== "number") {
     return sendError(res, "dailyCapacity is required", 400);
   }
+  if (!Number.isInteger(dailyCapacity) || dailyCapacity < 1) {
+    return sendError(res, "dailyCapacity must be a positive integer", 400);
+  }
 
   try {
     const plan = await RevisionPlanService.updateCapacity(
@@ -53,7 +59,8 @@ export const updateCapacity = async (req: Request, res: Response) => {
     const status =
       message === "Plan not found"
         ? 404
-        : message.startsWith("revisionDays")
+        : message.startsWith("revisionDays") ||
+          message.startsWith("dailyCapacity")
         ? 400
         : 500;
     return sendError(res, message, status);
