@@ -28,8 +28,8 @@ export interface IRevisionPlan extends Document {
 
 const WerdRangeSchema = new Schema(
   {
-    from: { type: Number, required: true },
-    to: { type: Number, required: true },
+    from: { type: Number, required: true, min: 1 },
+    to: { type: Number, required: true, min: 1 },
   },
   { _id: false }
 );
@@ -37,7 +37,7 @@ const WerdRangeSchema = new Schema(
 const WerdSchema = new Schema(
   {
     order: { type: Number, required: true },
-    surah: { type: Number, required: true },
+    surah: { type: Number, required: true, min: 1, max: 114 },
     range: { type: WerdRangeSchema, required: true },
   },
   { _id: true }
@@ -46,7 +46,7 @@ const WerdSchema = new Schema(
 const CompletedWerdSchema = new Schema(
   {
     order: { type: Number, required: true },
-    surah: { type: Number, required: true },
+    surah: { type: Number, required: true, min: 1, max: 114 },
     range: { type: WerdRangeSchema, required: true },
     completedAt: { type: Date, required: true },
   },
@@ -60,10 +60,17 @@ const RevisionPlanSchema: Schema<IRevisionPlan> = new Schema(
       ref: "User",
       required: true,
       unique: true,
-      index: true,
     },
-    dailyCapacity: { type: Number, required: true },
-    revisionDays: { type: [Number], default: () => [...ALL_REVISION_DAYS] },
+    dailyCapacity: { type: Number, required: true, min: 1, max: 604 },
+    revisionDays: {
+      type: [Number],
+      default: () => [...ALL_REVISION_DAYS],
+      validate: {
+        validator: (days: number[]) =>
+          days.every((d) => Number.isInteger(d) && d >= 0 && d <= 6),
+        message: "revisionDays must contain only integers from 0 to 6",
+      },
+    },
     incompleteAwrad: { type: [WerdSchema], default: [] },
     completedAwrad: { type: [CompletedWerdSchema], default: [] },
   },

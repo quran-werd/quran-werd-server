@@ -18,6 +18,7 @@ const UserSchema: Schema<IUser> = new Schema(
     name: {
       type: String,
       required: true,
+      trim: true,
     },
     // Optional structured name (set from the profile screen). `name` stays
     // the display name and is composed from these when they are saved.
@@ -28,17 +29,18 @@ const UserSchema: Schema<IUser> = new Schema(
       type: String,
       required: true,
       unique: true,
-      index: true,
+      trim: true,
+      lowercase: true,
     },
     googleId: {
       type: String,
       required: true,
       unique: true,
-      index: true,
     },
     tokenVersion: {
       type: Number,
       default: 0,
+      min: 0,
     },
   },
   {

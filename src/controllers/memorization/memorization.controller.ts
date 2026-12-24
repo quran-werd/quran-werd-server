@@ -27,6 +27,8 @@ const RANGE_VALIDATION_MESSAGES = new Set([
 const isRangeValidationMessage = (message: string): boolean =>
   [...RANGE_VALIDATION_MESSAGES].some((m) => message.endsWith(m));
 
+export const MAX_RANGES_PER_REQUEST = 200;
+
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -35,6 +37,13 @@ const addRangesHandler = async (req: Request, res: Response) => {
 
   if (!Array.isArray(ranges) || ranges.length === 0) {
     return sendError(res, "ranges must be a non-empty array", 400);
+  }
+  if (ranges.length > MAX_RANGES_PER_REQUEST) {
+    return sendError(
+      res,
+      `ranges must contain at most ${MAX_RANGES_PER_REQUEST} items`,
+      400
+    );
   }
 
   for (let index = 0; index < ranges.length; index++) {
