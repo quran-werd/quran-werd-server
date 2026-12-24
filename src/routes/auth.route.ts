@@ -1,12 +1,14 @@
 import express from "express";
 import { googleAuth, getMe, logout, updateMe } from "../controllers/auth/auth.controller";
 import { jwtAuth } from "../middlewares/auth.middleware";
+import { authLimiter } from "../middlewares/rateLimit.middleware";
+import { asyncHandler } from "../utils/asyncHandler";
 
 const authRouter = express.Router();
 
-authRouter.post("/google", googleAuth);
-authRouter.post("/logout", jwtAuth, logout);
-authRouter.get("/me", jwtAuth, getMe);
-authRouter.patch("/me", jwtAuth, updateMe);
+authRouter.post("/google", authLimiter, asyncHandler(googleAuth));
+authRouter.post("/logout", asyncHandler(jwtAuth), asyncHandler(logout));
+authRouter.get("/me", asyncHandler(jwtAuth), asyncHandler(getMe));
+authRouter.patch("/me", asyncHandler(jwtAuth), asyncHandler(updateMe));
 
 export default authRouter;

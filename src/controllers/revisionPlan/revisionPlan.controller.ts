@@ -27,13 +27,15 @@ export const generateRevisionPlan = async (req: Request, res: Response) => {
     );
     return sendSuccess(res, plan, "Plan generated successfully");
   } catch (error) {
-    const message =
-      error instanceof Error ? error.message : "Internal server error";
-    const status =
-      message.includes("No memorized") || message.startsWith("revisionDays")
-        ? 400
-        : 500;
-    return sendError(res, message, status);
+    if (
+      error instanceof Error &&
+      (error.message === "No memorized ranges found" ||
+        error.message.startsWith("revisionDays"))
+    ) {
+      return sendError(res, error.message, 400);
+    }
+    // Unexpected errors (e.g. internal metadata errors) go to the global handler.
+    throw error;
   }
 };
 
@@ -54,16 +56,18 @@ export const updateCapacity = async (req: Request, res: Response) => {
     );
     return sendSuccess(res, plan, "Capacity updated and plan regenerated");
   } catch (error) {
-    const message =
-      error instanceof Error ? error.message : "Internal server error";
-    const status =
-      message === "Plan not found"
-        ? 404
-        : message.startsWith("revisionDays") ||
-          message.startsWith("dailyCapacity")
-        ? 400
-        : 500;
-    return sendError(res, message, status);
+    if (error instanceof Error) {
+      if (error.message === "Plan not found") {
+        return sendError(res, error.message, 404);
+      }
+      if (
+        error.message.startsWith("revisionDays") ||
+        error.message === "No memorized ranges found"
+      ) {
+        return sendError(res, error.message, 400);
+      }
+    }
+    throw error;
   }
 };
 
@@ -95,10 +99,12 @@ export const complete = async (req: Request, res: Response) => {
       alreadyCompleted ? "Werd already completed" : "Werd marked as completed"
     );
   } catch (error) {
-    const message =
-      error instanceof Error ? error.message : "Internal server error";
-    const status =
-      message === "Plan not found" || message === "Werd not found" ? 404 : 500;
-    return sendError(res, message, status);
+    if (
+      error instanceof Error &&
+      (error.message === "Plan not found" || error.message === "Werd not found")
+    ) {
+      return sendError(res, error.message, 404);
+    }
+    throw error;
   }
 };

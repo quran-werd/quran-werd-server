@@ -14,7 +14,9 @@
     "@quranjs/api": "^3.4.0",
     "dotenv": "^16.4.5",
     "express": "^4.22.3",
+    "express-rate-limit": "^8.7.6",
     "google-auth-library": "^10.6.2",
+    "helmet": "^9.0.0",
     "jsonwebtoken": "^9.0.3",
     "mongoose": "^9.13.6",
     "morgan": "^1.12.1"
