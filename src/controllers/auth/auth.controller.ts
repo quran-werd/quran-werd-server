@@ -2,6 +2,7 @@ import { Request, Response } from "express";
 import {
   authenticateWithGoogle,
   getUserById,
+  deleteUserAccount,
   invalidateUserTokens,
   updateUserName,
 } from "../../services/auth.service";
@@ -56,4 +57,9 @@ export const updateMe = async (req: Request, res: Response) => {
   }
 
   return sendSuccess(res, user);
+};
+
+export const deleteMe = async (req: Request, res: Response) => {
+  await deleteUserAccount(req.user_id!);
+  return sendSuccess(res, null, "Account deleted successfully");
 };

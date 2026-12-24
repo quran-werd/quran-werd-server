@@ -111,7 +111,7 @@ test("google mock: mock tokens are NOT accepted when AUTH_MOCK_GOOGLE is not 'tr
 test("google real: valid ticket payload is mapped to googleId/email/name", async () => {
   delete process.env.AUTH_MOCK_GOOGLE;
   const stub = mock.method(OAuth2Client.prototype, "verifyIdToken", async () => ({
-    getPayload: () => ({ sub: "sub-1", email: "real@example.com", name: "Real Name" }),
+    getPayload: () => ({ sub: "sub-1", email: "real@example.com", email_verified: true, name: "Real Name" }),
   }));
   try {
     assert.deepEqual(await verifyGoogleIdToken("real-token"), {
@@ -128,7 +128,7 @@ test("google real: valid ticket payload is mapped to googleId/email/name", async
 
 test("google real: missing name falls back to email", async () => {
   const stub = mock.method(OAuth2Client.prototype, "verifyIdToken", async () => ({
-    getPayload: () => ({ sub: "sub-2", email: "n@example.com" }),
+    getPayload: () => ({ sub: "sub-2", email: "n@example.com", email_verified: true }),
   }));
   try {
     assert.deepEqual(await verifyGoogleIdToken("t"), {

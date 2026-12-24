@@ -1,4 +1,6 @@
 import User from "../models/User";
+import Memorization from "../models/Memorization";
+import RevisionPlan from "../models/RevisionPlan";
 import { verifyGoogleIdToken } from "./googleAuth.service";
 import { generateToken } from "./jwt.service";
 import type { IUser } from "../models/User";
@@ -73,4 +75,15 @@ export const updateUserName = async (userId: string, update: NameUpdate) => {
 /** Invalidates every token issued to this user so far (logout). */
 export const invalidateUserTokens = async (userId: string): Promise<void> => {
   await User.findByIdAndUpdate(userId, { $inc: { tokenVersion: 1 } });
+};
+
+/**
+ * Deletes the user and all data owned by that user. Dependent documents are
+ * removed first so a failure never leaves data without its owner. Safe to
+ * call on a standalone MongoDB (no transaction needed).
+ */
+export const deleteUserAccount = async (userId: string): Promise<void> => {
+  await Memorization.deleteMany({ userId });
+  await RevisionPlan.deleteMany({ userId });
+  await User.deleteOne({ _id: userId });
 };
