@@ -1,4 +1,5 @@
 import express, { Request, Response } from "express";
+import mongoose from "mongoose";
 import morgan from "morgan";
 import helmet from "helmet";
 import authRouter from "./auth.route";
@@ -20,6 +21,15 @@ app.use(helmet());
 if (process.env.NODE_ENV !== "test") {
   app.use(morgan(process.env.NODE_ENV === "production" ? "combined" : "dev"));
 }
+
+// Health probe for Render: before the rate limiter so frequent probes are
+// never throttled, and without auth. Reveals only the DB connection state.
+app.get("/health", (_req: Request, res: Response) => {
+  if (mongoose.connection.readyState === 1) {
+    return res.status(200).json({ status: "ok", db: "connected" });
+  }
+  return res.status(503).json({ status: "error", db: "disconnected" });
+});
 
 app.use(express.json({ limit: "50kb" }));
 app.use(apiLimiter);

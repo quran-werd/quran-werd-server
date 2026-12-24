@@ -3,6 +3,7 @@ import app from "./src/routes";
 import { connectDb, initQuranMaps } from "./src/services";
 import { validateStartupEnv } from "./src/config/env";
 import { getMongoUri } from "./src/services/mongoose.service";
+import { registerGracefulShutdown } from "./src/utils/gracefulShutdown";
 
 // configures dotenv to work in your application
 dotenv.config();
@@ -39,7 +40,7 @@ const start = async () => {
     process.exit(1);
   }
 
-  app
+  const server = app
     .listen(PORT, "0.0.0.0", () => {
       console.log("Server running at PORT: ", PORT);
       console.log(
@@ -50,6 +51,8 @@ const start = async () => {
       // gracefully handle error
       throw new Error(error.message);
     });
+
+  registerGracefulShutdown(server);
 };
 
 void start();
