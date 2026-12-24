@@ -15,6 +15,18 @@ export const getMemorizations = async (req: Request, res: Response) => {
   }
 };
 
+// Messages thrown by validateRange(); safe, user-facing sentences.
+const RANGE_VALIDATION_MESSAGES = new Set([
+  "Invalid surah number",
+  "range.from must be >= 1",
+  "range.from must be less than or equal to range.to",
+  "range.to exceeds total ayahs in this surah",
+]);
+
+// addRanges prefixes each message with "ranges[i] (surah S, F-T): ".
+const isRangeValidationMessage = (message: string): boolean =>
+  [...RANGE_VALIDATION_MESSAGES].some((m) => message.endsWith(m));
+
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -65,10 +77,11 @@ const addRangesHandler = async (req: Request, res: Response) => {
       "Ranges added successfully"
     );
   } catch (error) {
-    const message =
-      error instanceof Error ? error.message : "Internal server error";
-    const status = message === "Internal server error" ? 500 : 400;
-    return sendError(res, message, status);
+    // Only our own range validation errors are safe to return as 400.
+    if (error instanceof Error && isRangeValidationMessage(error.message)) {
+      return sendError(res, error.message, 400);
+    }
+    throw error;
   }
 };
 
@@ -113,9 +126,9 @@ export const deleteRange = async (req: Request, res: Response) => {
       "Range deleted successfully"
     );
   } catch (error) {
-    const message =
-      error instanceof Error ? error.message : "Internal server error";
-    const status = message === "Internal server error" ? 500 : 400;
-    return sendError(res, message, status);
+    if (error instanceof Error && RANGE_VALIDATION_MESSAGES.has(error.message)) {
+      return sendError(res, error.message, 400);
+    }
+    throw error;
   }
 };
