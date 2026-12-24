@@ -47,12 +47,68 @@ const toUniqueRanges = (
   }, []);
 };
 
+const isDuplicateKeyError = (error: unknown): boolean =>
+  typeof error === "object" &&
+  error !== null &&
+  (error as { code?: number }).code === 11000;
+
+/** Atomic get-or-create: concurrent requests for a new user never hit E11000. */
 export const getOrCreateMemorization = async (userId: string) => {
-  let doc = await Memorization.findOne({ userId });
-  if (!doc) {
-    doc = await Memorization.create({ userId, ranges: {} });
+  try {
+    return await Memorization.findOneAndUpdate(
+      { userId },
+      { $setOnInsert: { userId, ranges: {} } },
+      { upsert: true, returnDocument: "after", setDefaultsOnInsert: true }
+    );
+  } catch (error) {
+    if (!isDuplicateKeyError(error)) throw error;
+    const doc = await Memorization.findOne({ userId });
+    if (!doc) throw error;
+    return doc;
   }
-  return doc;
+};
+
+const MAX_WRITE_ATTEMPTS = 5;
+
+export class ConcurrentModificationError extends Error {
+  constructor() {
+    super("Memorization was modified concurrently; please retry");
+    this.name = "ConcurrentModificationError";
+  }
+}
+
+/**
+ * Read-modify-write with optimistic concurrency: the update only applies if
+ * the document version is still the one that was read, otherwise the change
+ * is recomputed on the fresh document. Prevents lost updates when two
+ * requests edit the same user's ranges at the same time.
+ */
+const updateRangesWithRetry = async <T>(
+  userId: string,
+  compute: (
+    rangesObj: Record<string, Range[]>,
+  ) => { rangesObj: Record<string, Range[]>; write: boolean; result: T },
+): Promise<T> => {
+  for (let attempt = 0; attempt < MAX_WRITE_ATTEMPTS; attempt++) {
+    const doc = await getOrCreateMemorization(userId);
+    const rangesObj = normalizeRangesObject(rangesMapToObject(doc.ranges));
+    const { rangesObj: next, write, result } = compute(rangesObj);
+    if (!write) return result;
+
+    const version = (doc as unknown as { __v?: number }).__v;
+    const versionFilter =
+      typeof version === "number"
+        ? { __v: version }
+        : { __v: { $exists: false } };
+
+    const updated = await Memorization.findOneAndUpdate(
+      { _id: doc._id, ...versionFilter },
+      { $set: { ranges: next }, $inc: { __v: 1 } },
+      { returnDocument: "after" }
+    );
+    if (updated) return result;
+  }
+  throw new ConcurrentModificationError();
 };
 
 export const getMemorizations = async (
@@ -94,36 +150,32 @@ export const addRanges = async (
     }
   });
 
-  const doc = await getOrCreateMemorization(userId);
-  const rangesObj = normalizeRangesObject(rangesMapToObject(doc.ranges));
-  const beforeAyahCount = totalAyahCount(rangesObj);
-  const results: AddRangeResult[] = [];
+  return updateRangesWithRetry(userId, (rangesObj) => {
+    const beforeAyahCount = totalAyahCount(rangesObj);
+    const results: AddRangeResult[] = [];
 
-  for (const { surah, from, to } of ranges) {
-    const surahKey = String(surah);
-    const existing = (rangesObj[surahKey] || []).map(({ from: rangeFrom, to: rangeTo }) => ({
-      from: rangeFrom,
-      to: rangeTo,
-    }));
-    const beforeCount = existing.length;
-    const mergedRanges = addRangeToSurahRanges(existing, { from, to });
-    const merged = mergedRanges.length < beforeCount + 1;
+    for (const { surah, from, to } of ranges) {
+      const surahKey = String(surah);
+      const existing = (rangesObj[surahKey] || []).map(({ from: rangeFrom, to: rangeTo }) => ({
+        from: rangeFrom,
+        to: rangeTo,
+      }));
+      const beforeCount = existing.length;
+      const mergedRanges = addRangeToSurahRanges(existing, { from, to });
+      const merged = mergedRanges.length < beforeCount + 1;
 
-    rangesObj[surahKey] = toUniqueRanges(surah, mergedRanges);
-    results.push({ surah, from, to, merged });
-  }
+      rangesObj[surahKey] = toUniqueRanges(surah, mergedRanges);
+      results.push({ surah, from, to, merged });
+    }
 
-  const changed = totalAyahCount(rangesObj) > beforeAyahCount;
-
-  doc.ranges = rangesObj as unknown as Map<string, Range[]>;
-  doc.markModified("ranges");
-  await doc.save();
-
-  return {
-    ranges: rangesObj,
-    results,
-    changed,
-  };
+    const changed = totalAyahCount(rangesObj) > beforeAyahCount;
+    // Saved unconditionally before, keep that behaviour.
+    return {
+      rangesObj,
+      write: true,
+      result: { ranges: rangesObj, results, changed },
+    };
+  });
 };
 
 export type DeleteRangeResult = RangeInput;
@@ -143,45 +195,42 @@ export const deleteRange = async (
     throw new Error(validationError);
   }
 
-  const doc = await getOrCreateMemorization(userId);
+  return updateRangesWithRetry(userId, (rangesObj) => {
+    const surahKey = String(surah);
+    const existing = rangesObj[surahKey] || [];
+    const updated = subtractRangeFromRanges(
+      existing.map(({ from: rangeFrom, to: rangeTo }) => ({
+        from: rangeFrom,
+        to: rangeTo,
+      })),
+      { from, to },
+    );
 
-  const rangesObj = normalizeRangesObject(rangesMapToObject(doc.ranges));
-  const surahKey = String(surah);
-  const existing = rangesObj[surahKey] || [];
-  const updated = subtractRangeFromRanges(
-    existing.map(({ from: rangeFrom, to: rangeTo }) => ({
-      from: rangeFrom,
-      to: rangeTo,
-    })),
-    { from, to },
-  );
+    const existingAyahCount = existing.reduce(
+      (sum, range) => sum + (range.to - range.from + 1),
+      0,
+    );
+    const updatedAyahCount = updated.reduce(
+      (sum, range) => sum + (range.to - range.from + 1),
+      0,
+    );
+    const changed = updatedAyahCount < existingAyahCount;
+    const results: DeleteRangeResult[] = [{ surah, from, to }];
 
-  const existingAyahCount = existing.reduce(
-    (sum, range) => sum + (range.to - range.from + 1),
-    0,
-  );
-  const updatedAyahCount = updated.reduce(
-    (sum, range) => sum + (range.to - range.from + 1),
-    0,
-  );
-  const changed = updatedAyahCount < existingAyahCount;
-  const results: DeleteRangeResult[] = [{ surah, from, to }];
+    if (changed) {
+      if (updated.length === 0) {
+        delete rangesObj[surahKey];
+      } else {
+        rangesObj[surahKey] = toUniqueRanges(surah, updated);
+      }
+    }
 
-  if (!changed) {
-    return { ranges: rangesObj, results, changed: false };
-  }
-
-  if (updated.length === 0) {
-    delete rangesObj[surahKey];
-  } else {
-    rangesObj[surahKey] = toUniqueRanges(surah, updated);
-  }
-
-  doc.ranges = rangesObj as unknown as Map<string, Range[]>;
-  doc.markModified("ranges");
-  await doc.save();
-
-  return { ranges: rangesObj, results, changed: true };
+    return {
+      rangesObj,
+      write: changed,
+      result: { ranges: rangesObj, results, changed },
+    };
+  });
 };
 
 export const getAllRangesFlat = (

@@ -234,7 +234,7 @@ test("mongoose.service: connectDb connects to the local test DB", async () => {
   }
 });
 
-test("mongoose.service: connectDb with an unreachable local port logs and does not crash", async () => {
+test("mongoose.service: connectDb with an unreachable local port logs and rejects", async () => {
   await mongoose.disconnect();
   const errors: unknown[][] = [];
   const stub = mock.method(console, "error", (...args: unknown[]) => {
@@ -243,7 +243,7 @@ test("mongoose.service: connectDb with an unreachable local port logs and does n
   const logStub = mock.method(console, "log", () => {});
   try {
     process.env.MONGODB_URI = "mongodb://127.0.0.1:1/unreachable?serverSelectionTimeoutMS=500";
-    await connectDb();
+    await assert.rejects(connectDb());
     const deadline = Date.now() + 10000;
     while (errors.length === 0 && Date.now() < deadline) {
       await new Promise((r) => setTimeout(r, 50));

@@ -76,13 +76,31 @@ const addRangesHandler = async (req: Request, res: Response) => {
       changed,
     } = await MemorizationService.addRanges(req.user_id!, ranges);
 
-    const planRegenerated = changed
-      ? await resyncIncompleteAfterMemorizationAdd(req.user_id!)
-      : false;
+    let planRegenerated = false;
+    let planSyncFailed = false;
+    if (changed) {
+      try {
+        planRegenerated = await resyncIncompleteAfterMemorizationAdd(req.user_id!);
+      } catch (error) {
+        // The ranges are already saved; report the stale plan instead of
+        // failing the whole request or pretending the plan is in sync.
+        planSyncFailed = true;
+        console.error(
+          "Revision plan resync after memorization add failed:",
+          error instanceof Error ? error.name + ": " + error.message : String(error)
+        );
+      }
+    }
 
     return sendSuccess(
       res,
-      { ranges: updatedRanges, results, changed, planRegenerated },
+      {
+        ranges: updatedRanges,
+        results,
+        changed,
+        planRegenerated,
+        ...(planSyncFailed ? { planSyncFailed: true } : {}),
+      },
       "Ranges added successfully"
     );
   } catch (error) {
@@ -120,18 +138,34 @@ export const deleteRange = async (req: Request, res: Response) => {
       changed,
     } = await MemorizationService.deleteRange(req.user_id!, surah, from, to);
 
-    const planRegenerated = changed
-      ? await resyncIncompleteAfterMemorizationDelete(
+    let planRegenerated = false;
+    let planSyncFailed = false;
+    if (changed) {
+      try {
+        planRegenerated = await resyncIncompleteAfterMemorizationDelete(
           req.user_id!,
           surah,
           from,
           to
-        )
-      : false;
+        );
+      } catch (error) {
+        planSyncFailed = true;
+        console.error(
+          "Revision plan resync after memorization delete failed:",
+          error instanceof Error ? error.name + ": " + error.message : String(error)
+        );
+      }
+    }
 
     return sendSuccess(
       res,
-      { ranges: updatedRanges, results, changed, planRegenerated },
+      {
+        ranges: updatedRanges,
+        results,
+        changed,
+        planRegenerated,
+        ...(planSyncFailed ? { planSyncFailed: true } : {}),
+      },
       "Range deleted successfully"
     );
   } catch (error) {

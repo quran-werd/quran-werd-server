@@ -1,3 +1,4 @@
+import mongoose from "mongoose";
 import RevisionPlan, { IRevisionPlan } from "../models/RevisionPlan";
 import { generateAwrad } from "../utils/generatePlan";
 import {
@@ -322,46 +323,64 @@ export const getCurrentAndNextWerd = async (
   };
 };
 
+const MAX_COMPLETE_ATTEMPTS = 5;
+
+const isVersionError = (error: unknown): boolean =>
+  error instanceof mongoose.Error.VersionError;
+
 export const completeWerd = async (
   userId: string,
   werdId: string
 ): Promise<{ werd: CompletedWerdData; alreadyCompleted: boolean }> => {
-  const plan = await RevisionPlan.findOne({ userId });
-  if (!plan) {
-    throw new Error("Plan not found");
+  // Read-modify-save. Mongoose guards array changes with the document
+  // version (__v), so a concurrent write makes save() throw VersionError;
+  // we then re-read and re-evaluate, which turns a duplicate concurrent
+  // completion into the idempotent "alreadyCompleted" answer.
+  for (let attempt = 0; attempt < MAX_COMPLETE_ATTEMPTS; attempt++) {
+    const plan = await RevisionPlan.findOne({ userId });
+    if (!plan) {
+      throw new Error("Plan not found");
+    }
+
+    const front = plan.incompleteAwrad[0];
+
+    if (front && (front._id?.toString() || "") === werdId) {
+      plan.incompleteAwrad.shift();
+      plan.completedAwrad.push({
+        // Keep the original werd id so a retry with the same werdId is idempotent.
+        _id: front._id,
+        order: front.order,
+        surah: front.surah,
+        range: { from: front.range.from, to: front.range.to },
+        completedAt: new Date(),
+      } as unknown as (typeof plan.completedAwrad)[number]);
+
+      try {
+        await plan.save();
+      } catch (error) {
+        if (isVersionError(error)) continue;
+        throw error;
+      }
+
+      const saved = plan.completedAwrad[plan.completedAwrad.length - 1];
+      return {
+        werd: toCompletedWerdData(saved as unknown as CompletedWerdDoc),
+        alreadyCompleted: false,
+      };
+    }
+
+    const alreadyDone = plan.completedAwrad.find(
+      (werd) => (werd._id?.toString() || "") === werdId
+    );
+    if (alreadyDone) {
+      return {
+        werd: toCompletedWerdData(alreadyDone as unknown as CompletedWerdDoc),
+        alreadyCompleted: true,
+      };
+    }
+
+    throw new Error("Werd not found");
   }
 
-  const front = plan.incompleteAwrad[0];
-
-  if (front && (front._id?.toString() || "") === werdId) {
-    plan.incompleteAwrad.shift();
-    plan.completedAwrad.push({
-      // Keep the original werd id so a retry with the same werdId is idempotent.
-      _id: front._id,
-      order: front.order,
-      surah: front.surah,
-      range: { from: front.range.from, to: front.range.to },
-      completedAt: new Date(),
-    } as unknown as (typeof plan.completedAwrad)[number]);
-
-    await plan.save();
-
-    const saved = plan.completedAwrad[plan.completedAwrad.length - 1];
-    return {
-      werd: toCompletedWerdData(saved as unknown as CompletedWerdDoc),
-      alreadyCompleted: false,
-    };
-  }
-
-  const alreadyDone = plan.completedAwrad.find(
-    (werd) => (werd._id?.toString() || "") === werdId
-  );
-  if (alreadyDone) {
-    return {
-      werd: toCompletedWerdData(alreadyDone as unknown as CompletedWerdDoc),
-      alreadyCompleted: true,
-    };
-  }
-
-  throw new Error("Werd not found");
+  throw new Error("Revision plan was modified concurrently; please retry");
 };
