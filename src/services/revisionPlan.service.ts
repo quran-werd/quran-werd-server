@@ -7,6 +7,7 @@ import {
 } from "../utils/revisionDays";
 import { subtractRangeFromRanges } from "../utils/mergeRanges";
 import { getAllRangesFlat, getMemorizations } from "./memorization.service";
+import { isSameDayInTimeZone } from "../utils/timezone";
 
 export type WerdData = {
   _id: string;
@@ -64,14 +65,10 @@ const toPlanData = (doc: {
   completedAwrad: doc.completedAwrad.map(toCompletedWerdData),
 });
 
-const isToday = (date: Date): boolean => {
-  const now = new Date();
-  return (
-    date.getFullYear() === now.getFullYear() &&
-    date.getMonth() === now.getMonth() &&
-    date.getDate() === now.getDate()
-  );
-};
+// "Today" is the calendar day in the app timezone (DEFAULT_TIMEZONE or
+// Asia/Amman), not the server clock's timezone (UTC on Render).
+const isToday = (date: Date, timeZone?: string): boolean =>
+  isSameDayInTimeZone(date, new Date(), timeZone);
 
 const subtractCompletedFromRanges = (
   allRanges: Array<{ surah: number; from: number; to: number }>,

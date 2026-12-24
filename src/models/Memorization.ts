@@ -20,8 +20,8 @@ export interface IMemorization extends Document {
 const RangeSchema = new Schema(
   {
     rangeId: { type: String, required: true },
-    from: { type: Number, required: true },
-    to: { type: Number, required: true },
+    from: { type: Number, required: true, min: 1 },
+    to: { type: Number, required: true, min: 1 },
   },
   { _id: false },
 );
@@ -33,7 +33,6 @@ const MemorizationSchema: Schema<IMemorization> = new Schema(
       ref: "User",
       required: true,
       unique: true,
-      index: true,
     },
     ranges: {
       type: Map,

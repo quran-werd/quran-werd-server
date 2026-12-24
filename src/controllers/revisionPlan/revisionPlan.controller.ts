@@ -2,6 +2,9 @@ import { Request, Response } from "express";
 import * as RevisionPlanService from "../../services/revisionPlan.service";
 import { sendError, sendSuccess } from "../../utils/apiResponse";
 
+/** Total pages in the Mushaf: nobody revises more than that in one day. */
+export const MAX_DAILY_CAPACITY = 604;
+
 export const getRevisionPlan = async (req: Request, res: Response) => {
   const plan = await RevisionPlanService.getPlan(req.user_id!);
   if (!plan) {
@@ -17,6 +20,13 @@ export const generateRevisionPlan = async (req: Request, res: Response) => {
   }
   if (!Number.isInteger(dailyCapacity) || dailyCapacity < 1) {
     return sendError(res, "dailyCapacity must be a positive integer", 400);
+  }
+  if (dailyCapacity > MAX_DAILY_CAPACITY) {
+    return sendError(
+      res,
+      `dailyCapacity must be at most ${MAX_DAILY_CAPACITY}`,
+      400
+    );
   }
 
   try {
@@ -46,6 +56,13 @@ export const updateCapacity = async (req: Request, res: Response) => {
   }
   if (!Number.isInteger(dailyCapacity) || dailyCapacity < 1) {
     return sendError(res, "dailyCapacity must be a positive integer", 400);
+  }
+  if (dailyCapacity > MAX_DAILY_CAPACITY) {
+    return sendError(
+      res,
+      `dailyCapacity must be at most ${MAX_DAILY_CAPACITY}`,
+      400
+    );
   }
 
   try {
