@@ -6,6 +6,11 @@ import { generateToken } from "./jwt.service";
 import type { IUser } from "../models/User";
 import type { NameUpdate } from "../utils/profileName";
 
+const isDuplicateKeyError = (error: unknown): boolean =>
+  typeof error === "object" &&
+  error !== null &&
+  (error as { code?: number }).code === 11000;
+
 export const toPublicUser = (user: IUser) => ({
   _id: user._id.toString(),
   name: user.name,
@@ -22,18 +27,41 @@ export const authenticateWithGoogle = async (idToken: string) => {
     return null;
   }
 
-  let user = await User.findOne({ googleId: googleUser.googleId });
+  // Atomic get-or-create: concurrent first logins for the same googleId
+  // cannot race into a duplicate-key error. Existing users are returned
+  // untouched here (only the email is synced below, as before).
+  let user: IUser | null;
+  try {
+    user = await User.findOneAndUpdate<IUser>(
+      { googleId: googleUser.googleId },
+      {
+        $setOnInsert: {
+          googleId: googleUser.googleId,
+          email: googleUser.email,
+          name: googleUser.name,
+        },
+      },
+      {
+        upsert: true,
+        returnDocument: "after",
+        setDefaultsOnInsert: true,
+        runValidators: true,
+      }
+    );
+  } catch (error) {
+    if (!isDuplicateKeyError(error)) throw error;
+    // Lost the insert race (or the email belongs to another account).
+    user = await User.findOne({ googleId: googleUser.googleId });
+    if (!user) throw error;
+  }
 
-  if (!user) {
-    user = await User.create({
-      googleId: googleUser.googleId,
-      email: googleUser.email,
-      name: googleUser.name,
-    });
-  } else if (user.email !== googleUser.email) {
+  if (user && user.email !== googleUser.email) {
     // Keep the name the user chose in the app; only sync the email.
     user.email = googleUser.email;
     await user.save();
+  }
+  if (!user) {
+    throw new Error("Failed to load user");
   }
 
   const token = generateToken(user._id.toString(), user.tokenVersion ?? 0);

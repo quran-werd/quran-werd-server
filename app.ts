@@ -2,12 +2,14 @@ import dotenv from "dotenv";
 import app from "./src/routes";
 import { connectDb, initQuranMaps } from "./src/services";
 import { validateStartupEnv } from "./src/config/env";
+import { getMongoUri } from "./src/services/mongoose.service";
 
 // configures dotenv to work in your application
 dotenv.config();
 
 try {
   validateStartupEnv();
+  getMongoUri();
 } catch (error) {
   console.error(
     "Invalid configuration:",
@@ -18,23 +20,36 @@ try {
 
 const PORT = Number(process.env.PORT) || 3000;
 
-connectDb();
-
-initQuranMaps()
-  .then(() => {
-    app
-      .listen(PORT, "0.0.0.0", () => {
-        console.log("Server running at PORT: ", PORT);
-        console.log(
-          "Server accessible from network at: http://<your-local-ip>:" + PORT
-        );
-      })
-      .on("error", (error) => {
-        // gracefully handle error
-        throw new Error(error.message);
-      });
-  })
-  .catch((error) => {
-    console.error("Failed to initialize Quran maps:", error.message);
+const start = async () => {
+  // Never accept traffic before the database connection is ready.
+  try {
+    await connectDb();
+  } catch {
+    // connectDb already logged the failure (without the URI).
     process.exit(1);
-  });
+  }
+
+  try {
+    await initQuranMaps();
+  } catch (error) {
+    console.error(
+      "Failed to initialize Quran maps:",
+      error instanceof Error ? error.message : error
+    );
+    process.exit(1);
+  }
+
+  app
+    .listen(PORT, "0.0.0.0", () => {
+      console.log("Server running at PORT: ", PORT);
+      console.log(
+        "Server accessible from network at: http://<your-local-ip>:" + PORT
+      );
+    })
+    .on("error", (error) => {
+      // gracefully handle error
+      throw new Error(error.message);
+    });
+};
+
+void start();
